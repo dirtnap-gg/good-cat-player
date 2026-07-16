@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate project layout and Bash syntax
+        run: bash tests/validate-layout.sh
+      - name: Install ShellCheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: Run ShellCheck
+        run: |
+          find . -type f \( -name '*.sh' -o -name goodcat \) -print0 \
+            | xargs -0 shellcheck -x -P SCRIPTDIR
+      - name: Validate systemd unit
+        run: |
+          sed -e "s|@USER@|$(id -un)|g" -e "s|@HOME@|$HOME|g" \
+              -e 's|ExecStart=/opt/good-cat-player/launcher/launch-player.sh|ExecStart=/bin/true|' \
+              systemd/good-cat-player.service > /tmp/good-cat-player.service
+          systemd-analyze verify /tmp/good-cat-player.service

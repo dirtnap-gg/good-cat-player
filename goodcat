@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -u
+
+readonly CONFIG=/etc/default/good-cat-player
+readonly APP_DIR=/opt/good-cat-player
+if [[ -r $CONFIG ]]; then
+  # shellcheck source=/dev/null
+  source "$CONFIG"
+fi
+KIOSK_USER=${KIOSK_USER:-${SUDO_USER:-${USER:-pi}}}
+KIOSK_HOME=$(getent passwd "$KIOSK_USER" | cut -d: -f6)
+KIOSK_UID=$(id -u "$KIOSK_USER" 2>/dev/null || echo 1000)
+
+as_kiosk() { if [[ $EUID -eq 0 ]]; then runuser -u "$KIOSK_USER" -- "$@"; else "$@"; fi; }
+require_root() { [[ $EUID -eq 0 ]] || exec sudo "$0" "$@"; }
+version() { cat "$APP_DIR/VERSION" 2>/dev/null || echo unknown; }
+
+spotify_status() {
+  local db count=0
+  if [[ ${PLAYER_BROWSER:-chromium} == chromium ]]; then
+    db="$KIOSK_HOME/.config/good-cat-player/chromium/Default/Cookies"
+    [[ -r $db ]] && count=$(as_kiosk sqlite3 -readonly "$db" "PRAGMA busy_timeout=500; SELECT count(*) FROM cookies WHERE host_key LIKE '%spotify.com' AND name IN ('sp_dc','sp_key');" 2>/dev/null | tail -n1 || echo 0)
+  else
+    db="$KIOSK_HOME/.mozilla/good-cat-player/cookies.sqlite"
+    [[ -r $db ]] && count=$(as_kiosk sqlite3 -readonly "$db" "PRAGMA busy_timeout=500; SELECT count(*) FROM moz_cookies WHERE host LIKE '%spotify.com' AND name IN ('sp_dc','sp_key');" 2>/dev/null | tail -n1 || echo 0)
+  fi
+  [[ ${count:-0} =~ ^[0-9]+$ && $count -gt 0 ]] && echo "Logged In" || echo "Login Needed"
+}
+
+status() {
+  local browser touch audio playback display network bluetooth temp service widevine
+  service=$(systemctl is-active good-cat-player.service 2>/dev/null || true)
+  case ${PLAYER_BROWSER:-chromium} in chromium) browser="Chromium PWA";; firefox) browser="Firefox ESR";; *) browser="Unknown";; esac
+  touch=$(DISPLAY=:0 XAUTHORITY="$KIOSK_HOME/.Xauthority" xinput list --name-only 2>/dev/null | grep -Fq "${TOUCH_DEVICE:-ft5x06}" && echo OK || echo Missing)
+  audio=$(as_kiosk env XDG_RUNTIME_DIR="/run/user/$KIOSK_UID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$KIOSK_UID/bus" wpctl status -n 2>/dev/null | awk 'tolower($0)~/\*.*hdmi/{print "HDMI"; exit}'); audio=${audio:-Not HDMI}
+  playback=$(as_kiosk env XDG_RUNTIME_DIR="/run/user/$KIOSK_UID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$KIOSK_UID/bus" wpctl status -n 2>/dev/null | sed -n '/Streams:/,/Video/p' | awk '/Chromium|Firefox/{found=1} found && /\[active\]/{print "Playing"; exit}'); playback=${playback:-Stopped}
+  display=$(DISPLAY=:0 XAUTHORITY="$KIOSK_HOME/.Xauthority" xrandr --current 2>/dev/null | awk -v out="${TOUCH_OUTPUT:-DSI-1}" '$1==out&&$2=="connected"{for(i=3;i<=NF;i++)if($i~/^[0-9]+x[0-9]+/){split($i,g,"+");print out " " g[1];exit}}'); display=${display:-Missing}
+  network=$(nmcli -t -f TYPE,STATE device 2>/dev/null | awk -F: '$2=="connected"{if($1=="wifi")print "WiFi Connected";else if($1=="ethernet")print "Ethernet Connected";exit}'); network=${network:-Disconnected}
+  bluetooth=$(systemctl is-active bluetooth.service 2>/dev/null || true); [[ $bluetooth == active ]] && bluetooth=Enabled || bluetooth=Disabled
+  temp=$(vcgencmd measure_temp 2>/dev/null | sed "s/temp=//;s/'/°/" || true); temp=${temp:-Unavailable}
+  widevine=$(dpkg-query -W -f='${Version}' libwidevinecdm0 2>/dev/null || true); [[ -f /opt/WidevineCdm/gmp-widevinecdm/latest/libwidevinecdm.so ]] || widevine=Missing
+  printf 'Good Cat Player %s\n\n' "$(version)"
+  printf '%-16s %s\n' "Service........" "${service^}" "Browser........" "$browser" "Spotify........" "$(spotify_status)" "Playback......." "$playback" "Widevine......." "$widevine" "Touch.........." "$touch" "Audio.........." "$audio" "Display........" "$display" "Network........" "$network" "Bluetooth......" "$bluetooth" "Temperature...." "$temp"
+}
+
+config_command() {
+  local name=${1:-} value=${2:-} key
+  case $name in
+    browser) key=PLAYER_BROWSER; [[ $value =~ ^(chromium|firefox)$ ]] || return 2 ;;
+    rotate) key=ROTATE_180; [[ $value =~ ^(true|false)$ ]] || return 2 ;;
+    playlist) key=SPOTIFY_URL; [[ $value == https://open.spotify.com/* ]] || return 2 ;;
+    now-playing-delay) key=NOW_PLAYING_DELAY; [[ $value =~ ^[0-9]+$ ]] || return 2 ;;
+    *) return 2 ;;
+  esac
+  require_root config "$name" "$value"
+  # shellcheck source=lib/config.sh
+  source "$APP_DIR/lib/config.sh"
+  config_set "$key" "$value"
+  systemctl restart good-cat-player.service
+  printf '%s set to %s\n' "$name" "$value"
+}
+
+usage() { echo "Usage: goodcat {status|version|config browser chromium|config rotate true|config playlist URL|config now-playing-delay SECONDS|restart|logs|diagnostics}" >&2; }
+case ${1:-status} in
+  status) status ;;
+  version) version ;;
+  browser) shift; config_command browser "${1:-}" ;;
+  config) shift; config_command "${1:-}" "${2:-}" || { usage; exit 2; } ;;
+  restart) shift; require_root restart; systemctl restart good-cat-player.service ;;
+  logs) tail -n "${2:-100}" /var/log/good-cat-player.log ;;
+  diagnostics) exec "$APP_DIR/diagnostics.sh" ;;
+  *) usage; exit 2 ;;
+esac

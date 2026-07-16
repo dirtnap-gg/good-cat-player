@@ -1,0 +1,11 @@
+/var/log/good-cat-player.log {
+    daily
+    maxsize 1M
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su @USER@ @USER@
+}

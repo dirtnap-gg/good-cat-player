@@ -1,0 +1,18 @@
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.search.suggest.enabled", false);
+user_pref("browser.search.region", "US");
+user_pref("browser.urlbar.suggest.searches", false);
+user_pref("intl.accept_languages", "en-US, en");
+user_pref("intl.locale.requested", "en-US");
+user_pref("media.autoplay.default", 0);
+user_pref("media.eme.enabled", true);
+user_pref("browser.privatebrowsing.autostart", false);
+user_pref("network.cookie.cookieBehavior", 0);
+user_pref("network.cookie.lifetimePolicy", 0);
+user_pref("privacy.sanitize.sanitizeOnShutdown", false);
+user_pref("privacy.clearOnShutdown.cookies", false);
+user_pref("privacy.clearOnShutdown.offlineApps", false);
+user_pref("privacy.clearOnShutdown.siteSettings", false);
+user_pref("privacy.clearOnShutdown_v2.cookiesAndStorage", false);
+user_pref("signon.rememberSignons", false);
+user_pref("toolkit.telemetry.enabled", false);

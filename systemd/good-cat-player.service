@@ -1,0 +1,24 @@
+[Unit]
+Description=Good Cat Player Spotify kiosk
+After=display-manager.service graphical.target NetworkManager.service
+Wants=display-manager.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+Environment=HOME=@HOME@
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=@HOME@/.Xauthority
+ExecStart=/opt/good-cat-player/launcher/launch-player.sh
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical.target
